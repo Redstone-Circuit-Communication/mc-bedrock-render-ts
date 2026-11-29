@@ -231,7 +231,13 @@ export class CameraManager extends EventEmitter {
     const keep = o.preserveCamera ?? false;
     const yaw = v.yaw, pitch = v.pitch;
     v.fitCamera();
-    if (o.padding !== undefined) v.distance *= 1 + o.padding - 0.05;
+    if (o.padding !== undefined) {
+      const k = 1 + o.padding - 0.05;
+      v.distance *= k;
+      // the three.js viewer's orthographic picture does not depend on the distance (the fallback viewer's does): widen its
+      // visible height instead, or the padding was lost in the orthographic view
+      if (v.isOrthographic && 'orthoHalfHeight' in v) v.orthoZoom = v.orthoZoom / k;
+    }
     if (keep) { v.yaw = yaw; v.pitch = pitch; }
     v.invalidate();
   }

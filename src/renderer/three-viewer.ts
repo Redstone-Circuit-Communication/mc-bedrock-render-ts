@@ -32,7 +32,13 @@ const ORBIT_PITCH_MAX = Math.PI / 2 - 1e-6;
 /** The Java package's camera presets (CameraManager) and SSAO presets (RenderManager). */
 // minDistance 0.05: the host can bring the camera right up to a block (it used to stop one block away)
 const PERSPECTIVE_CONTROLS = { enableDamping: true, dampingFactor: 0.08, minDistance: 0.05, maxDistance: 1000, enableZoom: true, enableRotate: true, enablePan: true, panSpeed: 1.0, rotateSpeed: 0.8, zoomSpeed: 1.2 };
-const ISOMETRIC_CONTROLS = { ...PERSPECTIVE_CONTROLS, minDistance: 5, maxDistance: 500, minPolarAngle: Math.PI / 8, maxPolarAngle: Math.PI / 2.1 };
+/**
+ * The isometric preset without the Java preset's polar limits (22.5° … 86° from straight up): the Java renderer switches to its
+ * orthographic camera through preserveCameraView(), which sets them to 0 … π, so there the camera can look from straight above
+ * and from below. Here the preset kept them, and the orthographic view could only be turned between about 4° and 67° above the
+ * horizon — a framing the host set outside that range (the submit page allows ±85°) was pulled back by OrbitControls.
+ */
+const ISOMETRIC_CONTROLS = { ...PERSPECTIVE_CONTROLS, minDistance: 5, maxDistance: 500, minPolarAngle: 0, maxPolarAngle: Math.PI };
 
 function parseColor(c: ViewerOptions['background']): [number, number, number, number] {
   if (Array.isArray(c)) return c;
@@ -171,6 +177,8 @@ export class ThreeStructureViewer {
   private smaa = true;
   private multisampling = 0;
   private orthoHalf = 10;
+  /** Width / height of the drawing area, kept by resize() for the orthographic frustum. */
+  private aspect = 1;
   private _fov = Math.PI / 3;
   private _autoRotateSpeed = 20;
   get fov(): number { return this._fov; }
@@ -244,7 +252,7 @@ export class ThreeStructureViewer {
     if (p === this._projection) return;
     const target = this.target, yaw = this.yaw, pitch = this.pitch, distance = this.distance;
     this._projection = p;
-    if (p === 'orthographic') this.orthoHalf = distance * Math.tan(this.fov / 2);
+    if (p === 'orthographic') this.setOrthoHalf(distance * Math.tan(this.fov / 2));
     this.makeControls(this.controls?.enabled ?? true);
     this.setOrbit(target, yaw, pitch, distance);
     this.makeComposer();
@@ -302,7 +310,7 @@ export class ThreeStructureViewer {
   /** Host framing (CameraControls.setFrame): field of view in radians (perspective) or half the visible height (orthographic). */
   setFrame(yaw: number, pitch: number, distance?: number, fov?: number, halfHeight?: number): void {
     if (fov !== undefined && Number.isFinite(fov) && fov > 0) this.fov = fov;
-    if (halfHeight !== undefined && Number.isFinite(halfHeight) && halfHeight > 0) { this.orthoHalf = halfHeight; this.ortho.zoom = 1; this.resize(); }
+    if (halfHeight !== undefined && Number.isFinite(halfHeight) && halfHeight > 0) this.setOrthoHalf(halfHeight);
     const d = distance !== undefined && Number.isFinite(distance) && distance > 0 ? distance : this.distance;
     if (this.controls) this.controls.minDistance = Math.min(this.controls.minDistance, d);
     this.setOrbit(this.target, yaw, pitch, d);
@@ -338,8 +346,7 @@ export class ThreeStructureViewer {
   fitCamera(): void {
     if (this.fly.enabled) this.disableFly();
     const d = (this.radius / Math.sin(this.fov / 2)) * 1.05;
-    this.orthoHalf = d * Math.tan(this.fov / 2);
-    this.ortho.zoom = 1; this.ortho.updateProjectionMatrix();
+    this.setOrthoHalf(d * Math.tan(this.fov / 2));
     this.setOrbit([this.extent[0] / 2, this.extent[1] / 2, this.extent[2] / 2], this.yaw, this.pitch, d);
   }
 
@@ -682,9 +689,24 @@ export class ThreeStructureViewer {
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     this.composer?.setSize(w, h, false);
-    const aspect = w / h;
-    this.persp.aspect = aspect; this.persp.updateProjectionMatrix();
-    const hh = this.orthoHalf;
+    this.aspect = w / h;
+    this.persp.aspect = this.aspect; this.persp.updateProjectionMatrix();
+    this.applyOrthoFrustum();
+  }
+
+  /**
+   * Half the visible height of the orthographic camera at zoom 1, written into the camera at once. It used to be written only by
+   * resize(), which returns early while the canvas keeps its size: setFrame's halfHeight, fitCamera and a projection change set the
+   * number and the picture stayed as it was until the window was resized (the host's orthographic framing had no effect).
+   */
+  private setOrthoHalf(hh: number): void {
+    this.orthoHalf = hh;
+    this.ortho.zoom = 1;
+    this.applyOrthoFrustum();
+    this.requestRender();
+  }
+  private applyOrthoFrustum(): void {
+    const hh = this.orthoHalf, aspect = this.aspect;
     this.ortho.left = -hh * aspect; this.ortho.right = hh * aspect; this.ortho.top = hh; this.ortho.bottom = -hh; this.ortho.updateProjectionMatrix();
   }
 

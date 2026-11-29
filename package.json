@@ -1,6 +1,6 @@
 {
   "name": "@rsw/mc-bedrock-render-ts",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "license": "CC-BY-NC-SA-4.0",
   "description": "TypeScript SDK for Minecraft: Bedrock Edition .mcstructure files: 3D rendering, materials, containers, redstone, entities and camera (same API and rendering stack as @rsw/mc-java-render-ts)",
   "type": "module",

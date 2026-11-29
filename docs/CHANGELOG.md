@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.6.3
+
+- **The orthographic view ignored the host's framing.** `CameraControls.setFrame({ halfHeight })`, `fit()` and a switch to the
+  orthographic projection stored the new visible height, but only `resize()` wrote it into the orthographic camera, and
+  `resize()` returns early while the canvas keeps its size. So the picture changed only after the window was resized: on the
+  site's submit page, changing the distance in the orthographic view did nothing to the real render. The visible height is now
+  written into the camera whenever it changes (`ThreeStructureViewer.setOrthoHalf`).
+- **The orthographic view could only be turned between about 4° and 67° above the horizon**: the isometric preset kept the
+  Java preset's polar limits (22.5° … 86° from straight up). The Java renderer switches projections through
+  `preserveCameraView()`, which sets them to 0 … π, so there the orthographic camera can look from straight above and from
+  below. Now the same here; a framing outside the old range (the site allows ±85°) is no longer pulled back by OrbitControls.
+- `fit()` / `focusOnSchematics({ padding })` in the orthographic view: the padding was applied to the distance only, which
+  does not change an orthographic picture; it now widens the visible height as well.
+
 ## 1.6.2
 
 - Version number only, for the site's SDK directory: the code is the tree described under "Open-source release" below
