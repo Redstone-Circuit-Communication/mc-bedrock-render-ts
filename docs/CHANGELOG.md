@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.2
+
+- Version number only, for the site's SDK directory: the code is the tree described under "Open-source release" below
+  (official resources through `RemoteResourcePack`, smooth-lighting ambient occlusion …). An SDK build of 1.6.1 made
+  before those changes may already be deployed, and a version directory must never change once it is (it is cached for a
+  year), so this tree is built as 1.6.2. The site reads the official resource listings from its `manifest.json`
+  (`{ "listing", "base" }`, redstone-web `docs/RENDER-SDK.md`) and passes them to `createWorkshop` as
+  `RemotePackSource`s; it checks that the module exports `RemoteResourcePack` first.
+
 ## Open-source release (unreleased)
 
 - **Mobs of the sample structures ran several times too fast and all had the same health in the game**: a structure is
