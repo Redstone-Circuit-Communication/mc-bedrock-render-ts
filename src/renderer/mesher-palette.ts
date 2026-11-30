@@ -42,6 +42,13 @@ export interface ChunkStream {
   onChunk(chunk: MeshChunk, done: number, total: number): void | Promise<void>;
   minChunkMs?: number;
   signal?: AbortSignal;
+  /**
+   * Upper bound on the chunks meshed (the renderer's `maxLoadedChunks`): a structure with more keeps the ones nearest its centre,
+   * still bottom layer first, and `onLimit` is told how many. With a bound the whole-structure mesh is not accumulated (the chunks
+   * already went to the viewer): the returned layers are empty, so the geometry is not held twice for big structures.
+   */
+  maxChunks?: number;
+  onLimit?(kept: number, total: number): void;
 }
 
 /** The `AbortError` both libraries throw when a load is cancelled (a newer load, `dispose`, an aborted signal). */
@@ -368,6 +375,14 @@ async function build(ctx: PaletteEmitContext, backend: MeshBackend): Promise<Pal
   const boxes: V3[] = [];
   for (let bx = 0; bx < nx; bx++) for (let by = 0; by < ny; by++) for (let bz = 0; bz < nz; bz++) if (filled[(bx * ny + by) * nz + bz]) boxes.push([bx * CH, by * CH, bz * CH]);
   const stream = ctx.stream;
+  const bounded = !!stream && (stream.maxChunks ?? 0) > 0;
+  if (stream && bounded && boxes.length > stream.maxChunks!) {
+    const total = boxes.length, mid = [sx / 2, sy / 2, sz / 2];
+    const dist = (b: V3) => (b[0] + CH / 2 - mid[0]) ** 2 + (b[1] + CH / 2 - mid[1]) ** 2 + (b[2] + CH / 2 - mid[2]) ** 2;
+    boxes.sort((a, b) => dist(a) - dist(b));
+    boxes.length = stream.maxChunks!;
+    stream.onLimit?.(boxes.length, total);
+  }
   if (stream) boxes.sort((a, b) => a[1] - b[1] || a[0] - b[0] || a[2] - b[2]);
   let done = 0;
   throwIfAborted(stream?.signal);
@@ -398,7 +413,7 @@ async function build(ctx: PaletteEmitContext, backend: MeshBackend): Promise<Pal
       lap('backendMs');
       for (const mesh of r.meshes) {
         const part = decode(mesh, cx, cy, cz), cat = mesh.category === 'translucent' ? 'translucent' : category;
-        parts[cat].push(part);
+        if (!bounded) parts[cat].push(part);
         if (stream) own[cat].push(part);
       }
       lap('decodeMs');

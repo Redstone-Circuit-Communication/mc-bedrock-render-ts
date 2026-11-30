@@ -21,7 +21,7 @@ export class ViewerObject {
   /** Ask the viewer for a redraw (used when something attached to this object changed). */
   invalidate(): void { this.viewer.requestRender(); }
   /** Progressive loading: show one more chunk of block geometry (uses the object's block atlas). Ignored once disposed. */
-  appendBlocks(solid: MeshLayerData, translucent: MeshLayerData): void { this.viewer.appendBlocks(this, solid, translucent); }
+  appendBlocks(solid: MeshLayerData, translucent: MeshLayerData, _origin?: [number, number, number]): void { this.viewer.appendBlocks(this, solid, translucent); }
   /** Progressive loading: the entity / block-entity batches, after the last chunk. */
   appendEntities(batches: TextureBatch[]): void { this.viewer.appendEntities(this, batches); }
   dispose(): void { this.viewer.removeObject(this); }

@@ -86,6 +86,9 @@ export interface MeshProgress {
   minChunkMs?: number;
   /** Cancels between two chunks with an `AbortError`. */
   signal?: AbortSignal;
+  /** Upper bound on the chunks meshed (nearest the centre are kept); see `ChunkStream.maxChunks`. */
+  maxChunks?: number;
+  onLimit?(kept: number, total: number): void;
 }
 
 // --------------------------------------------------------------- geometry ---
@@ -326,7 +329,7 @@ export async function buildStructureMesh(
   };
 
   const onChunk = progress?.onChunk;
-  const stream = onChunk ? { onChunk, minChunkMs: progress?.minChunkMs, signal: progress?.signal } : undefined;
+  const stream = onChunk ? { onChunk, minChunkMs: progress?.minChunkMs, signal: progress?.signal, maxChunks: progress?.maxChunks, onLimit: progress?.onLimit } : undefined;
   const palette = opts.backend === 'legacy' ? null : await emitPalette({
     structure, models, liquidModels, atlas, tints, backend: opts.backend ?? 'ts', ambientOcclusion: opts.ambientOcclusion ?? true,
     nameAt: (x, y, z) => refAt(x, y, z)?.name, stream,

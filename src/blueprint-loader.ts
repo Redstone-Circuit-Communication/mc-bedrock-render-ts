@@ -34,6 +34,8 @@ export interface LoadHooks {
   onStart?(schematic: LoadedSchematic): void;
   /** With `chunkLoading`: `done` of `total` chunks are on screen. */
   onChunk?(done: number, total: number): void;
+  /** The structure has more chunks than the renderer's `maxLoadedChunks`: only `kept` of `total` are built (those nearest its centre). */
+  onLimit?(kept: number, total: number): void;
   /** Abort to cancel the load (it rejects with an `AbortError`). */
   signal?: AbortSignal;
 }
@@ -96,6 +98,7 @@ export class BlueprintLoader {
     const id = `${this.namespace}-${++this.serial}`;
     const chunked = this.chunked;
     const onProgress = (e: { id: string; done: number; total: number }) => { if (e.id === id) hooks.onChunk?.(e.done, e.total); };
+    const onLimit = (e: { id: string; kept: number; total: number }) => { if (e.id === id) hooks.onLimit?.(e.kept, e.total); };
     try {
       const result = await this.counter.count(buffer);
       this.assertOpen();
@@ -107,6 +110,7 @@ export class BlueprintLoader {
         hooks.onStart?.(s);
       };
       if (chunked) this.renderer.eventEmitter.on('schematicChunkProgress', onProgress);
+      this.renderer.eventEmitter.on('schematicChunkLimit', onLimit);
       await manager.loadSchematic(id, buffer, { focused: false }, chunked ? { signal, onStart } : undefined);
       this.assertOpen();
       if (signal.aborted) throw abortError();
@@ -129,6 +133,7 @@ export class BlueprintLoader {
       throw signal.aborted && !this.disposed ? abortError() : error;
     } finally {
       this.renderer.eventEmitter.off('schematicChunkProgress', onProgress);
+      this.renderer.eventEmitter.off('schematicChunkLimit', onLimit);
     }
   }
 

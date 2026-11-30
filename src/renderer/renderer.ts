@@ -35,6 +35,8 @@ export interface RendererCallbacks {
   onLoadingProgress?(file: { name: string }, progress: number): void;
   /** With `chunkLoading`: one more 16³ chunk of structure `id` is on screen (`done` of `total`). Also the `schematicChunkProgress` event. */
   onChunkProgress?(id: string, done: number, total: number): void;
+  /** `maxLoadedChunks`: only `kept` of the structure's `total` chunks are built (those nearest its centre). Also the `schematicChunkLimit` event. */
+  onChunkLimit?: (id: string, kept: number, total: number) => void;
   /** Java renderer callbacks that have no counterpart here (no drag and drop, interaction manager or simulation); accepted, never called. */
   onInvalidFileType?(file: File): void;
   onSchematicDropped?(file: File): void;
@@ -49,7 +51,7 @@ export interface RendererOptions extends ViewerOptions, Pick<MeshOptions, 'tints
   /** Custom block registry (defaults to {@link createDefaultRegistry}). */
   registry?: BlockRegistry;
   callbacks?: RendererCallbacks;
-  /** Accepted for parity with the Java renderer's options; the Bedrock viewer has no chunking, so only `maxChunks`-style limits are ignored. */
+  /** `maxChunks`: with `chunkLoading`, only that many built chunks nearest the camera are drawn (1.6.4). `renderDistance` and `frustumCulling` are accepted for parity with the Java renderer. */
   chunkRenderOptions?: { maxChunks?: number; renderDistance?: number; frustumCulling?: boolean };
   /**
    * Progressive loading, same option as the Java renderer: a structure is meshed and shown one 16³ chunk at a time (bottom
@@ -58,6 +60,12 @@ export interface RendererOptions extends ViewerOptions, Pick<MeshOptions, 'tints
    * Rebuilds after the rendering bounds change are always built at once.
    */
   chunkLoading?: { minIntervalMs?: number };
+  /**
+   * Upper bound on the 16³ chunks built for one structure with `chunkLoading` (0 / unset: none). A structure with more keeps the ones
+   * nearest its centre and never meshes the rest, so memory stays bounded for huge builds. How many of the built chunks are drawn
+   * is `chunkRenderOptions.maxChunks` (the nearest to the camera).
+   */
+  maxLoadedChunks?: number;
   /** Block meshing: `ts` (default, shared TypeScript mesh core) or `legacy` (single pass). `wasm` is accepted and gives `ts` (removed in 1.6.0, see NOTICE.md). See docs/MESH.md. */
   meshBackend?: 'wasm' | 'ts' | 'legacy';
   /** Same key as the Java renderer's options (`background` is the older name). */
@@ -497,6 +505,11 @@ export class StructureManager {
       const mesh = await buildStructureMesh(structure, this.r.resources, this.r.meshOptions, {
         minChunkMs,
         signal: stop.signal,
+        maxChunks: Math.floor(Number(this.r.options.maxLoadedChunks) || 0) || undefined,
+        onLimit: (kept, total) => {
+          this.r.options.callbacks?.onChunkLimit?.(id, kept, total);
+          this.eventEmitter.emit('schematicChunkLimit', { id, kept, total });
+        },
         onAtlas: (atlas, size) => {
           if (gone()) throw abortError();
           handle = this.r.viewer.beginMesh(size, atlas);
@@ -510,7 +523,7 @@ export class StructureManager {
         },
         onChunk: (chunk, done, total) => {
           if (gone() || !handle) throw abortError();
-          handle.appendBlocks(chunk.solid, chunk.translucent);
+          handle.appendBlocks(chunk.solid, chunk.translucent, chunk.origin);
           this.r.options.callbacks?.onChunkProgress?.(id, done, total);
           this.eventEmitter.emit('schematicChunkProgress', { id, done, total });
           progress('mesh_building', 20 + Math.round((done / total) * 75), `Chunk ${done}/${total}`);

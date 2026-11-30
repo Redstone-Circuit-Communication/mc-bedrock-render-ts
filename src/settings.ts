@@ -40,6 +40,8 @@ export function readRenderSettings() {
 export function applyRenderSettings(renderer: McStructureRenderer, input: Partial<RenderSettingsValue>): RenderSettingsValue {
   const settings = normalizeRenderSettings(input);
   renderer.options.chunkRenderOptions = { maxChunks: settings.maxChunks, renderDistance: settings.renderDistance, frustumCulling: settings.frustumCulling };
+  // 1.6.4: the three.js viewer honours maxChunks for streamed structures (only the nearest chunks are drawn)
+  (renderer.viewer as { setMaxVisibleChunks?(n: number): void } | undefined)?.setMaxVisibleChunks?.(settings.maxChunks);
   renderer.renderManager.setMaxPixelRatio(settings.maxPixelRatio);
   // SSAO and the lightweight shading live on the three.js viewer (the WebGL2 fallback has neither)
   const v = renderer.viewer as unknown as { ssaoEnabled?: boolean; setShading?(on: boolean, quality?: 'normal' | 'high'): void };

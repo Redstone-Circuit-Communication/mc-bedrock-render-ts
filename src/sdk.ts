@@ -9,4 +9,4 @@
 export const SDK_API = 1;
 export const SDK_EDITION = 'bedrock' as const;
 /** Kept equal to package.json by `scripts/build.mjs` (the build stops when they differ). */
-export const SDK_VERSION = '1.6.3';
+export const SDK_VERSION = '1.6.4';

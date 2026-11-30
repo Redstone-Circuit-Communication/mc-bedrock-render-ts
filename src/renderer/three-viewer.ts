@@ -125,6 +125,7 @@ export class ThreeViewerObject {
   /** @internal */ atlas: any = null;
   /** @internal */ owned: { dispose(): void }[] = [];
   /** @internal */ billboards: { attr: any; centers: Float32Array; offsets: Float32Array }[] = [];
+  /** @internal streamed chunks: their group and centre (structure coordinates) */ chunks: { group: any; center: [number, number, number] }[] = [];
   blockSets = 1;
   constructor(private viewer: ThreeStructureViewer, readonly size: [number, number, number]) { this.group.add(this.blocks, this.entities); }
   get entitiesVisible(): boolean { return this.entities.visible; }
@@ -132,7 +133,8 @@ export class ThreeViewerObject {
   get visible(): boolean { return this.group.visible; }
   set visible(v: boolean) { if (v !== this.group.visible) { this.group.visible = v; this.viewer.requestRender(); } }
   invalidate(): void { this.viewer.requestRender(); }
-  appendBlocks(solid: MeshLayerData, translucent: MeshLayerData): void { this.viewer.appendBlocks(this, solid, translucent); }
+  /** `origin`: the chunk's corner (streamed loads); each chunk becomes its own group so the viewer can draw only the nearest ones */
+  appendBlocks(solid: MeshLayerData, translucent: MeshLayerData, origin?: [number, number, number]): void { this.viewer.appendBlocks(this, solid, translucent, origin); }
   appendEntities(batches: TextureBatch[]): void { this.viewer.appendEntities(this, batches); }
   dispose(): void { this.viewer.removeObject(this); }
 }
@@ -548,8 +550,14 @@ export class ThreeStructureViewer {
     return obj;
   }
 
-  appendBlocks(obj: ThreeViewerObject, solid: MeshLayerData, translucent: MeshLayerData): void {
+  appendBlocks(obj: ThreeViewerObject, solid: MeshLayerData, translucent: MeshLayerData, origin?: [number, number, number]): void {
     if (!this.objects.includes(obj) || !obj.atlas) return;
+    const target = origin ? new THREE.Group() : obj.blocks;
+    if (origin) {
+      obj.blocks.add(target);
+      obj.chunks.push({ group: target, center: [origin[0] + 8, origin[1] + 8, origin[2] + 8] });
+      this.installCulling();
+    }
     for (const [l, trans] of [[solid, false], [translucent, true]] as const) {
       const g = layerGeometry(l);
       if (!g) continue;
@@ -560,10 +568,53 @@ export class ThreeStructureViewer {
       });
       const mesh = new THREE.Mesh(g.geo, mat);
       if (trans) mesh.renderOrder = 1;
-      obj.blocks.add(mesh);
+      target.add(mesh);
       obj.owned.push(g.geo, mat);
     }
     this.requestRender();
+  }
+
+  /** chunkRenderOptions.maxChunks: draw only this many streamed chunks, the nearest to the camera (0: all) */
+  private maxVisibleChunks = 0;
+  private cullDirty = true;
+  private cullAt: any = null;
+  private cullInstalled = false;
+  setMaxVisibleChunks(n: number): void {
+    this.maxVisibleChunks = Math.max(0, Math.floor(Number(n) || 0));
+    this.cullDirty = true;
+    this.requestRender();
+  }
+  /** Chunk visibility is settled right before each render (the matrices are current there); a new chunk marks it dirty */
+  private installCulling(): void {
+    this.cullDirty = true;
+    if (this.cullInstalled) return;
+    this.cullInstalled = true;
+    const before = this.scene.onBeforeRender;
+    this.scene.onBeforeRender = (renderer: any, scene: any, camera: any, target: any) => {
+      this.cullChunks(camera);
+      before?.call(this.scene, renderer, scene, camera, target);
+    };
+  }
+  /** Recomputed only when chunks changed or the camera moved more than 2 blocks: sorting thousands of chunks every frame is wasted work */
+  private cullChunks(camera: any): void {
+    const p = camera?.position;
+    if (!p) return;
+    if (!this.cullDirty && this.cullAt && p.distanceToSquared(this.cullAt) < 4) return;
+    this.cullDirty = false;
+    this.cullAt = (this.cullAt ?? p.clone()).copy(p);
+    const max = this.maxVisibleChunks;
+    for (const obj of this.objects) {
+      const chunks = obj.chunks;
+      if (!chunks.length) continue;
+      if (!max || chunks.length <= max) {
+        for (const c of chunks) c.group.visible = true;
+        continue;
+      }
+      const local = obj.group.worldToLocal(p.clone());
+      const order = chunks.map((c, i) => [(c.center[0] - local.x) ** 2 + (c.center[1] - local.y) ** 2 + (c.center[2] - local.z) ** 2, i] as const);
+      order.sort((a, b) => a[0] - b[0]);
+      for (let k = 0; k < order.length; k++) chunks[order[k]![1]]!.group.visible = k < max;
+    }
   }
 
   appendEntities(obj: ThreeViewerObject, batches: TextureBatch[]): void {
