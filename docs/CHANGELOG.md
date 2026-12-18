@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.5
+
+- **Bedrock 1.26.60 structures would not render**: their root `compression: 1` tag stores the structure compound as a zlib-compressed NBT byte array. The parser now inflates that payload (with a 64 MiB cap) before reading the palette, block-index layer and block entities. Covered with a game-exported 1.26.60 fixture.
+
 ## 1.6.3
 
 - **The orthographic view ignored the host's framing.** `CameraControls.setFrame({ halfHeight })`, `fit()` and a switch to the

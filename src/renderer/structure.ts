@@ -1,3 +1,4 @@
+import { Unzlib } from 'fflate';
 import { NbtCompound, NbtValue, T, Tagged, readNbtLE, writeNbtLE } from './nbt';
 
 export type StateValue = string | number;
@@ -80,18 +81,37 @@ function asInts(v: NbtValue | undefined, n: number, what: string): number[] {
   return v.slice(0, n).map(Number);
 }
 
-/** Decode a little-endian-NBT `.mcstructure` file (already gunzipped). */
+/** Decode a little-endian-NBT `.mcstructure` file, including the inner compression wrapper used by Bedrock 1.26+. */
 export function parseMcStructure(data: ArrayBuffer | Uint8Array): McStructure {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
-  const { value: root } = readNbtLE(bytes);
+  const { value: outer } = readNbtLE(bytes);
+  let root = outer;
+  if (outer.compression !== undefined) {
+    if (outer.compression !== 1) throw new Error(`Invalid .mcstructure: unsupported compression type ${outer.compression}`);
+    if (!(outer.structure instanceof Int8Array)) throw new Error('Invalid .mcstructure: compressed "structure" must be a byte array');
+    const compressed = new Uint8Array(outer.structure.buffer, outer.structure.byteOffset, outer.structure.byteLength);
+    const chunks: Uint8Array[] = [];
+    let inflatedLength = 0;
+    const maxInflatedBytes = 64 * 1024 * 1024;
+    const inflater = new Unzlib((chunk) => {
+      inflatedLength += chunk.length;
+      if (inflatedLength > maxInflatedBytes) throw new Error(`Invalid .mcstructure: inflated structure exceeds ${maxInflatedBytes} bytes`);
+      chunks.push(chunk);
+    });
+    inflater.push(compressed, true);
+    const inflated = new Uint8Array(inflatedLength);
+    let offset = 0;
+    for (const chunk of chunks) { inflated.set(chunk, offset); offset += chunk.length; }
+    root = readNbtLE(inflated).value;
+  }
 
-  const size = asInts(root.size, 3, 'size') as [number, number, number];
-  const origin = (Array.isArray(root.structure_world_origin)
-    ? asInts(root.structure_world_origin, 3, 'structure_world_origin')
+  const size = asInts(outer.size, 3, 'size') as [number, number, number];
+  const origin = (Array.isArray(outer.structure_world_origin)
+    ? asInts(outer.structure_world_origin, 3, 'structure_world_origin')
     : [0, 0, 0]) as [number, number, number];
-  const formatVersion = typeof root.format_version === 'number' ? root.format_version : 1;
+  const formatVersion = typeof outer.format_version === 'number' ? outer.format_version : 1;
 
-  const s = root.structure;
+  const s = outer.compression !== undefined ? root : root.structure;
   if (!isObj(s)) throw new Error('Invalid .mcstructure: missing "structure" compound');
 
   // --- palette (prefer "default")
