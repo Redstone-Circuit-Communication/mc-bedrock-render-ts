@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { loadMcStructure, parseMcStructure } from '../src/renderer/structure.js';
 
-const bytes = new Uint8Array(readFileSync(new URL('../../mc-structure/tests/fixtures/bedrock_1_26_60.mcstructure', import.meta.url)));
+const bytes = new Uint8Array(readFileSync(new URL('./fixtures/bedrock_1_26_60.mcstructure', import.meta.url)));
 
 test('parses the compressed structure payload saved by Bedrock 1.26.60', async () => {
   const parsed = parseMcStructure(bytes);
